@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LetsAI SMT Machine Explorer</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --navy: #1A2744;
+    --accent: #FF6B35;
+    --bg: #1a1a2e;
+  }
+  body {
+    font-family: 'Inter', sans-serif;
+    background: #111;
+    color: white;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+  #canvas-container { position: absolute; inset: 0; z-index: 1; }
+  canvas { display: block; }
+
+  .title-bar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    background: linear-gradient(180deg, rgba(0,0,0,0.7) 0%, transparent 100%);
+    pointer-events: none;
+  }
+  .title-bar h1 {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: white;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .title-bar h1 img { height: 30px; pointer-events: none; }
+  .title-bar h1 .sep { width: 1px; height: 22px; background: rgba(255,255,255,0.25); }
+  .title-bar h1 .machine-text { color: var(--accent); }
+
+  .controls {
+    position: fixed;
+    top: 16px;
+    right: 20px;
+    display: flex;
+    gap: 6px;
+    z-index: 100;
+  }
+  .ctrl-btn {
+    padding: 8px 14px;
+    border: 1px solid rgba(255,255,255,0.15);
+    background: rgba(0,0,0,0.5);
+    backdrop-filter: blur(8px);
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.7);
+    cursor: pointer;
+    transition: all 0.2s;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .ctrl-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .ctrl-btn.active { background: var(--accent); color: var(--navy); border-color: var(--accent); }
+
+  .tooltip {
+    position: fixed;
+    pointer-events: none;
+    z-index: 200;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.2s, transform 0.2s;
+  }
+  .tooltip.visible { opacity: 1; transform: translateY(0); }
+  .tooltip-inner {
+    background: rgba(15,20,35,0.92);
+    border: 1px solid rgba(255,107,53,0.3);
+    border-radius: 10px;
+    padding: 12px 16px;
+    backdrop-filter: blur(12px);
+    min-width: 180px;
+  }
+  .tooltip-inner .t-name { font-size: 14px; font-weight: 600; color: var(--accent); }
+  .tooltip-inner .t-sku { font-size: 10px; color: rgba(255,255,255,0.35); font-family: monospace; margin-top: 2px; }
+  .tooltip-inner .t-hint { font-size: 10px; color: rgba(255,255,255,0.4); margin-top: 6px; font-style: italic; }
+
+  .detail-popup {
+    position: fixed;
+    z-index: 300;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s, transform 0.3s;
+    transform: translateY(12px);
+  }
+  .detail-popup.visible { opacity: 1; pointer-events: auto; transform: translateY(0); }
+  .detail-card {
+    background: rgba(12,16,30,0.96);
+    border: 1px solid rgba(255,107,53,0.25);
+    border-radius: 14px;
+    padding: 0;
+    backdrop-filter: blur(20px);
+    width: 340px;
+    overflow: hidden;
+  }
+  .detail-card .dc-header {
+    padding: 18px 20px 14px;
+    border-bottom: 1px solid rgba(255,107,53,0.12);
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+  .detail-card .dc-header .dc-name { font-size: 16px; font-weight: 700; color: var(--accent); }
+  .detail-card .dc-header .dc-sku { font-size: 10px; color: rgba(255,255,255,0.35); font-family: monospace; margin-top: 3px; }
+  .detail-card .dc-close {
+    width: 28px; height: 28px;
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 6px;
+    background: none;
+    color: rgba(255,255,255,0.5);
+    cursor: pointer;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s;
+  }
+  .detail-card .dc-close:hover { border-color: var(--accent); color: var(--accent); }
+  .detail-card .dc-desc {
+    padding: 14px 20px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: rgba(255,255,255,0.6);
+    border-bottom: 1px solid rgba(255,107,53,0.08);
+  }
+  .detail-card .dc-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+  }
+  .detail-card .dc-cell {
+    padding: 10px 20px;
+    border-bottom: 1px solid rgba(255,107,53,0.06);
+    border-right: 1px solid rgba(255,107,53,0.06);
+  }
+  .detail-card .dc-cell:nth-child(2n) { border-right: none; }
+  .detail-card .dc-cell .dc-label { font-size: 9px; text-transform: uppercase; letter-spacing: 0.8px; color: rgba(255,255,255,0.3); margin-bottom: 3px; }
+  .detail-card .dc-cell .dc-value { font-size: 13px; font-weight: 600; color: rgba(255,255,255,0.85); }
+  .detail-card .dc-cell .dc-value.green { color: #4ADE80; }
+  .detail-card .dc-cell .dc-value.yellow { color: #FBBF24; }
+  .detail-card .dc-cell .dc-value.red { color: #F87171; }
+
+  .hint {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 11px;
+    color: rgba(255,255,255,0.35);
+    z-index: 50;
+    background: rgba(0,0,0,0.4);
+    padding: 8px 18px;
+    border-radius: 20px;
+    backdrop-filter: blur(8px);
+    transition: opacity 0.5s;
+    letter-spacing: 0.3px;
+  }
+
+  .specs-panel {
+    position: fixed;
+    top: 70px; right: 16px; bottom: 16px;
+    width: 280px;
+    background: rgba(12,16,30,0.92);
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(255,107,53,0.12);
+    border-radius: 14px;
+    z-index: 90;
+    overflow-y: auto;
+    transform: translateX(calc(100% + 32px));
+    transition: transform 0.4s cubic-bezier(0.16,1,0.3,1);
+    padding: 20px;
+  }
+  .specs-panel.open { transform: translateX(0); }
+  .specs-panel::-webkit-scrollbar { width: 4px; }
+  .specs-panel::-webkit-scrollbar-thumb { background: rgba(255,107,53,0.2); border-radius: 2px; }
+  .specs-panel h3 { font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; color: rgba(255,255,255,0.3); margin-bottom: 14px; }
+  .sp-group { margin-bottom: 20px; }
+  .sp-group .sp-title { font-size: 13px; font-weight: 600; color: var(--accent); margin-bottom: 10px; padding-left: 10px; border-left: 2px solid var(--accent); }
+  .sp-row { display: flex; justify-content: space-between; padding: 5px 0; font-size: 12px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+  .sp-row .l { color: rgba(255,255,255,0.4); }
+  .sp-row .v { font-weight: 500; color: rgba(255,255,255,0.8); }
+  .sp-part {
+    padding: 8px 10px; border-radius: 8px; cursor: pointer; transition: background 0.15s;
+    display: flex; align-items: center; gap: 8px; margin-bottom: 3px; font-size: 12px;
+  }
+  .sp-part:hover { background: rgba(255,107,53,0.1); }
+  .sp-part .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+  .sp-part .nm { color: rgba(255,255,255,0.7); }
+</style>
+</head>
+<body>
+
+<div class="title-bar">
+  <h1>
+    <span class="machine-text">SMT Machine</span>
+  </h1>
+</div>
+
+<div class="controls">
+  <button class="ctrl-btn" id="btn-explode" onclick="toggleExplode()">Exploded</button>
+  <button class="ctrl-btn" id="btn-xray" onclick="toggleXRay()">X-Ray</button>
+  <button class="ctrl-btn" id="btn-specs" onclick="toggleSpecs()">Specs</button>
+  <button class="ctrl-btn" id="btn-reset" onclick="resetView()">Reset</button>
+</div>
+
+<div class="tooltip" id="tooltip">
+  <div class="tooltip-inner">
+    <div class="t-name" id="tip-name"></div>
+    <div class="t-sku" id="tip-sku"></div>
+    <div class="t-hint">Click for details</div>
+  </div>
+</div>
+
+<div class="detail-popup" id="detail-popup">
+  <div class="detail-card">
+    <div class="dc-header">
+      <div><div class="dc-name" id="dc-name"></div><div class="dc-sku" id="dc-sku"></div></div>
+      <button class="dc-close" onclick="closeDetail()">&#x2715;</button>
+    </div>
+    <div class="dc-desc" id="dc-desc"></div>
+    <div class="dc-grid" id="dc-grid"></div>
+  </div>
+</div>
+
+<div class="specs-panel" id="specs-panel">
+  <h3>Machine Specifications</h3>
+  <div class="sp-group"><div class="sp-title">General</div>
+    <div class="sp-row"><span class="l">Model</span><span class="v">LetsAI PCB-X1</span></div>
+    <div class="sp-row"><span class="l">Work Envelope</span><span class="v">600 x 500 mm</span></div>
+    <div class="sp-row"><span class="l">Weight</span><span class="v">1,850 kg</span></div>
+    <div class="sp-row"><span class="l">Power</span><span class="v">3-Phase 380V / 4.5 kW</span></div>
+  </div>
+  <div class="sp-group"><div class="sp-title">Performance</div>
+    <div class="sp-row"><span class="l">Max Speed</span><span class="v">45,000 CPH</span></div>
+    <div class="sp-row"><span class="l">Accuracy</span><span class="v">&pm;25 &mu;m @ 3&sigma;</span></div>
+    <div class="sp-row"><span class="l">Min Component</span><span class="v">0201 (0.25 mm)</span></div>
+    <div class="sp-row"><span class="l">Max Board</span><span class="v">460 x 400 mm</span></div>
+  </div>
+  <div class="sp-group"><div class="sp-title">Mechanics</div>
+    <div class="sp-row"><span class="l">X Travel</span><span class="v">600 mm</span></div>
+    <div class="sp-row"><span class="l">Y Travel</span><span class="v">500 mm</span></div>
+    <div class="sp-row"><span class="l">Z Stroke</span><span class="v">20 mm</span></div>
+    <div class="sp-row"><span class="l">Axes</span><span class="v">4 (X, Y, Z, &theta;)</span></div>
+  </div>
+  <div class="sp-group"><div class="sp-title">Components</div><div id="part-list"></div></div>
+</div>
+
+<div class="hint" id="hint">Drag to rotate · Scroll to zoom · Hover & click parts for details</div>
+<div id="canvas-container"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const PARTS = [
+  { id:'main_frame', name:'Main Machine Frame', sku:'PCB-X1-FRM-100',
+    desc:'Structural welded-steel base housing drive electronics, pneumatic manifolds, and cable routing channels. Vibration-dampened with precision-machined mounting surfaces.',
+    manufacturer:'Bosch Rexroth', country:'Germany 🇩🇪', supplierScore:'A+',
+    stock: 12, cost:'$18,500', failRate:'0.2%', failColor:'green' },
+  { id:'x_gantry', name:'X-Axis Gantry Beam', sku:'PCB-X1-XAX-210',
+    desc:'Linear servo axis spanning full machine width. 600mm travel on precision ball-screw with optical linear encoder feedback.',
+    manufacturer:'THK Co., Ltd.', country:'Japan 🇯🇵', supplierScore:'A+',
+    stock: 8, cost:'$12,400', failRate:'0.8%', failColor:'green' },
+  { id:'y_carriage', name:'Y-Axis Servo Carriage', sku:'PCB-X1-YAX-220',
+    desc:'Rides on X gantry beam, drives placement head in Y direction. 500mm travel with direct-drive linear motor.',
+    manufacturer:'Yaskawa Electric', country:'Japan 🇯🇵', supplierScore:'A',
+    stock: 6, cost:'$9,800', failRate:'1.2%', failColor:'green' },
+  { id:'placement_head', name:'Multi-Nozzle Placement Head', sku:'PCB-X1-HEAD-300',
+    desc:'12-spindle rotating turret head. Picks, rotates (0-360°), and places components at 45,000 CPH. Integrated vacuum and blow-off valves per nozzle.',
+    manufacturer:'Fuji Corporation', country:'Japan 🇯🇵', supplierScore:'A+',
+    stock: 3, cost:'$85,000', failRate:'1.5%', failColor:'green' },
+  { id:'nozzle_rack', name:'Automatic Nozzle Rack', sku:'PCB-X1-NOZ-310',
+    desc:'Stores 24 nozzle types (0.4mm to 12mm) for automatic changeover. Self-calibrating with presence detection sensors.',
+    manufacturer:'Assembleon (Philips)', country:'Netherlands 🇳🇱', supplierScore:'A-',
+    stock: 10, cost:'$6,200', failRate:'2.1%', failColor:'yellow' },
+  { id:'conveyor_l', name:'Left PCB Transport Rail', sku:'PCB-X1-CVL-410',
+    desc:'Motor-driven belt rail with pneumatic edge clamps. Indexes PCB boards into work position with ±0.05mm repeatability.',
+    manufacturer:'Simplimatic Automation', country:'USA 🇺🇸', supplierScore:'A',
+    stock: 14, cost:'$3,400', failRate:'1.0%', failColor:'green' },
+  { id:'conveyor_r', name:'Right PCB Transport Rail', sku:'PCB-X1-CVR-420',
+    desc:'Mirror rail with servo-driven width adjustment (50-460mm) for different board sizes. Synchronized with left rail.',
+    manufacturer:'Simplimatic Automation', country:'USA 🇺🇸', supplierScore:'A',
+    stock: 14, cost:'$3,800', failRate:'1.0%', failColor:'green' },
+  { id:'feeder_bank_l', name:'Left Component Feeder Bank', sku:'PCB-X1-FDL-510',
+    desc:'Holds up to 80 intelligent tape-reel feeders (0402 to QFP-144). Each feeder has its own servo motor and component counter.',
+    manufacturer:'Yamaha Motor Co.', country:'Japan 🇯🇵', supplierScore:'A',
+    stock: 5, cost:'$22,000', failRate:'3.5%', failColor:'yellow' },
+  { id:'feeder_bank_r', name:'Right Component Feeder Bank', sku:'PCB-X1-FDR-520',
+    desc:'Identical right-side bank. Combined 160 feeders per setup. Hot-swappable during production runs.',
+    manufacturer:'Yamaha Motor Co.', country:'Japan 🇯🇵', supplierScore:'A',
+    stock: 5, cost:'$22,000', failRate:'3.5%', failColor:'yellow' },
+  { id:'vision_camera', name:'Upward Vision Camera', sku:'PCB-X1-VIS-610',
+    desc:'20MP telecentric camera with coaxial LED ring illumination. Measures component offset, rotation, and polarity before placement.',
+    manufacturer:'Cognex Corporation', country:'USA 🇺🇸', supplierScore:'A+',
+    stock: 9, cost:'$14,500', failRate:'0.6%', failColor:'green' },
+  { id:'pcb_fixture', name:'PCB Support & Clamp', sku:'PCB-X1-FIX-620',
+    desc:'Vacuum-pin support plate with 200+ programmable pins. Prevents board flexing during high-speed placement. Auto-height adjustment.',
+    manufacturer:'DEK (ASM)', country:'UK 🇬🇧', supplierScore:'A',
+    stock: 7, cost:'$8,900', failRate:'0.4%', failColor:'green' },
+  { id:'control_panel', name:'Operator HMI Panel', sku:'PCB-X1-HMI-700',
+    desc:'21-inch capacitive touch display running LetsAI OS. Shows real-time program, throughput counters, reject statistics, and predictive maintenance alerts.',
+    manufacturer:'Siemens AG', country:'Germany 🇩🇪', supplierScore:'A+',
+    stock: 11, cost:'$4,200', failRate:'1.8%', failColor:'green' },
+  { id:'laser_align', name:'Laser Fiducial Scanner', sku:'PCB-X1-LSR-810',
+    desc:'Red-diode laser reads PCB fiducial marks and bad-board indicators for sub-10µm board registration accuracy.',
+    manufacturer:'Keyence Corporation', country:'Japan 🇯🇵', supplierScore:'A+',
+    stock: 16, cost:'$7,600', failRate:'0.9%', failColor:'green' },
+];
+
+const container = document.getElementById('canvas-container');
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(35, window.innerWidth/window.innerHeight, 0.1, 500);
+camera.position.set(12, 8, 18);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+container.appendChild(renderer.domElement);
+
+// Factory background
+const bgCanvas = document.createElement('canvas');
+bgCanvas.width = 1024; bgCanvas.height = 512;
+const bgCtx = bgCanvas.getContext('2d');
+const skyGrad = bgCtx.createLinearGradient(0,0,0,512);
+skyGrad.addColorStop(0, '#0D1117');
+skyGrad.addColorStop(0.3, '#1A1F2E');
+skyGrad.addColorStop(0.5, '#252B3A');
+skyGrad.addColorStop(0.55, '#1E2233');
+skyGrad.addColorStop(1, '#191D28');
+bgCtx.fillStyle = skyGrad;
+bgCtx.fillRect(0,0,1024,512);
+bgCtx.globalAlpha = 0.08;
+bgCtx.fillStyle = '#334455';
+for(let i=0;i<12;i++){
+  const x = Math.random()*1024, w = 40+Math.random()*80, h = 20+Math.random()*60;
+  bgCtx.fillRect(x, 230-h, w, h);
+}
+bgCtx.globalAlpha = 1;
+bgCtx.filter = 'blur(6px)';
+bgCtx.drawImage(bgCanvas,0,0);
+bgCtx.filter = 'none';
+const bgTex = new THREE.CanvasTexture(bgCanvas);
+bgTex.mapping = THREE.EquirectangularReflectionMapping;
+scene.background = bgTex;
+
+// Lighting
+scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+const key = new THREE.DirectionalLight(0xffffff, 0.8);
+key.position.set(15, 20, 10);
+key.castShadow = true;
+key.shadow.mapSize.set(2048,2048);
+key.shadow.camera.far = 60;
+key.shadow.camera.left = -20; key.shadow.camera.right = 20;
+key.shadow.camera.top = 20; key.shadow.camera.bottom = -20;
+scene.add(key);
+const fill = new THREE.DirectionalLight(0xFF6B35, 0.1);
+fill.position.set(-10,5,-8);
+scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffffff, 0.2);
+rim.position.set(-8,4,12);
+scene.add(rim);
+
+// Factory floor
+const groundCanvas = document.createElement('canvas');
+groundCanvas.width = 512; groundCanvas.height = 512;
+const gCtx = groundCanvas.getContext('2d');
+gCtx.fillStyle = '#2a2a2a';
+gCtx.fillRect(0,0,512,512);
+for(let i=0;i<10000;i++){
+  const x = Math.random()*512, y = Math.random()*512;
+  const b = 35 + Math.random()*20;
+  gCtx.fillStyle = `rgb(${b},${b},${b})`;
+  gCtx.fillRect(x,y,1+Math.random()*2,1+Math.random()*2);
+}
+gCtx.strokeStyle = '#383838';
+gCtx.lineWidth = 1;
+const gridStep = 512/8;
+for(let i=0;i<=8;i++){
+  gCtx.beginPath(); gCtx.moveTo(i*gridStep,0); gCtx.lineTo(i*gridStep,512); gCtx.stroke();
+  gCtx.beginPath(); gCtx.moveTo(0,i*gridStep); gCtx.lineTo(512,i*gridStep); gCtx.stroke();
+}
+const floorTex = new THREE.CanvasTexture(groundCanvas);
+floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
+floorTex.repeat.set(6,6);
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(60,60),
+  new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.9, metalness: 0.05 })
+);
+ground.rotation.x = -Math.PI/2;
+ground.position.y = -3.6;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Materials
+function mat(color, opts={}){
+  return new THREE.MeshStandardMaterial({ color, roughness: opts.r??0.45, metalness: opts.m??0.2, flatShading: false, ...opts });
+}
+const navyMat = mat(0x1A2744);
+const accentMat = mat(0xFF6B35, {m:0.4, r:0.3});
+const steelMat = mat(0x3D4A5C, {m:0.5, r:0.35});
+const lightMat = mat(0xC8D0DC, {m:0.15, r:0.5});
+const glassMat = mat(0x66AADD, {r:0.1, m:0.1, transparent:true, opacity:0.35});
+const darkMat = mat(0x222222, {m:0.6, r:0.2});
+const screenMat = mat(0x33CCFF, {emissive:0x33CCFF, emissiveIntensity:0.5, r:0.2});
+const laserMat = mat(0xFF2200, {emissive:0xFF2200, emissiveIntensity:0.8, r:0.1});
+const origMats = new Map();
+
+const machineGroup = new THREE.Group();
+scene.add(machineGroup);
+const partGroups = {};
+PARTS.forEach(p => {
+  const g = new THREE.Group();
+  g.userData = { partId: p.id };
+  partGroups[p.id] = g;
+  machineGroup.add(g);
+});
+
+function storeMats(g){
+  g.traverse(c => { if(c.isMesh) origMats.set(c.uuid, c.material.clone()); });
+}
+
+// ─── BUILD SMT MACHINE ───
+
+// MAIN FRAME — large rectangular base
+(function(){
+  const g = partGroups['main_frame'];
+  const base = new THREE.Mesh(new THREE.BoxGeometry(14, 2, 8), navyMat);
+  base.position.set(0, -2.5, 0);
+  base.castShadow = true;
+  base.receiveShadow = true;
+  g.add(base);
+  // Side panels
+  const panelL = new THREE.Mesh(new THREE.BoxGeometry(14.2, 0.08, 0.08), accentMat);
+  panelL.position.set(0, -1.5, 4.05);
+  g.add(panelL);
+  const panelR = panelL.clone();
+  panelR.position.set(0, -1.5, -4.05);
+  g.add(panelR);
+  // Front edge accent
+  const front = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2, 8.2), accentMat);
+  front.position.set(7.05, -2.5, 0);
+  g.add(front);
+  // Feet
+  [-6,-2,2,6].forEach(x => {
+    [-3.5,3.5].forEach(z => {
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 0.15, 12), steelMat);
+      foot.position.set(x, -3.55, z);
+      g.add(foot);
+    });
+  });
+  // Internal frame cross members
+  [-4,0,4].forEach(x => {
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(0.15, 1.8, 7.6), steelMat);
+    cross.position.set(x, -2.5, 0);
+    cross.visible = true;
+    g.add(cross);
+  });
+  storeMats(g);
+})();
+
+// X-AXIS GANTRY BEAM
+(function(){
+  const g = partGroups['x_gantry'];
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(13, 0.6, 1.0), steelMat);
+  beam.position.set(0, 3.5, -0.5);
+  beam.castShadow = true;
+  g.add(beam);
+  // Gantry support pillars
+  [-6.2, 6.2].forEach(x => {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 5.5, 0.8), navyMat);
+    pillar.position.set(x, 0.5, -0.5);
+    pillar.castShadow = true;
+    g.add(pillar);
+  });
+  // Linear rail on beam
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(12, 0.08, 0.15), lightMat);
+  rail.position.set(0, 3.15, -0.5);
+  g.add(rail);
+  // Accent stripe on beam
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(13.1, 0.06, 0.06), accentMat);
+  stripe.position.set(0, 3.82, -0.15);
+  g.add(stripe);
+  storeMats(g);
+})();
+
+// Y-AXIS SERVO CARRIAGE
+(function(){
+  const g = partGroups['y_carriage'];
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.2, 1.0), steelMat);
+  body.position.set(0, 3.2, -0.5);
+  body.castShadow = true;
+  g.add(body);
+  // Bearing blocks
+  [-0.6, 0.6].forEach(x => {
+    const block = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.3), darkMat);
+    block.position.set(x, 2.55, -0.5);
+    g.add(block);
+  });
+  // Cable chain connection
+  const chain = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.8), darkMat);
+  chain.position.set(0.7, 3.7, -0.5);
+  g.add(chain);
+  storeMats(g);
+})();
+
+// PLACEMENT HEAD — cylinder with rotating disc
+(function(){
+  const g = partGroups['placement_head'];
+  // Main cylinder body
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.4, 24), steelMat);
+  body.position.set(0, 1.8, -0.5);
+  body.castShadow = true;
+  g.add(body);
+  // Rotating turret disc (this will spin)
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.15, 24), navyMat);
+  disc.position.set(0, 1.2, -0.5);
+  g.add(disc);
+  // Nozzle spindles around the disc
+  for(let i=0;i<12;i++){
+    const angle = (i/12)*Math.PI*2;
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.025, 0.5, 6), lightMat);
+    nozzle.position.set(Math.cos(angle)*0.38, 0.85, -0.5 + Math.sin(angle)*0.38);
+    g.add(nozzle);
+  }
+  // Accent ring
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.02, 8, 32), accentMat);
+  ring.position.set(0, 2.5, -0.5);
+  g.add(ring);
+  // Connection rod to carriage
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.6, 8), steelMat);
+  rod.position.set(0, 2.7, -0.5);
+  g.add(rod);
+  storeMats(g);
+})();
+
+// NOZZLE RACK
+(function(){
+  const g = partGroups['nozzle_rack'];
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.3, 1.5), steelMat);
+  base.position.set(5.5, -1.0, 0);
+  g.add(base);
+  // Nozzle holders
+  for(let r=0;r<4;r++){
+    for(let c=0;c<6;c++){
+      const holder = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.25, 6), lightMat);
+      holder.position.set(5.5 - 0.55 + c*0.22, -0.7, -0.55 + r*0.37);
+      g.add(holder);
+    }
+  }
+  // Frame
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 1.6), accentMat);
+  frame.position.set(5.5, -0.83, 0);
+  g.add(frame);
+  storeMats(g);
+})();
+
+// CONVEYOR LEFT
+(function(){
+  const g = partGroups['conveyor_l'];
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(10, 0.3, 0.4), lightMat);
+  rail.position.set(0, -0.8, 2.2);
+  rail.castShadow = true;
+  g.add(rail);
+  // Rollers
+  for(let i=-4.5;i<=4.5;i+=0.6){
+    const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.35, 8), steelMat);
+    roller.rotation.x = Math.PI/2;
+    roller.position.set(i, -0.8, 2.2);
+    g.add(roller);
+  }
+  // Belt guide
+  const guide = new THREE.Mesh(new THREE.BoxGeometry(10, 0.04, 0.1), accentMat);
+  guide.position.set(0, -0.63, 2.2);
+  g.add(guide);
+  storeMats(g);
+})();
+
+// CONVEYOR RIGHT
+(function(){
+  const g = partGroups['conveyor_r'];
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(10, 0.3, 0.4), lightMat);
+  rail.position.set(0, -0.8, -2.2);
+  rail.castShadow = true;
+  g.add(rail);
+  for(let i=-4.5;i<=4.5;i+=0.6){
+    const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.35, 8), steelMat);
+    roller.rotation.x = Math.PI/2;
+    roller.position.set(i, -0.8, -2.2);
+    g.add(roller);
+  }
+  const guide = new THREE.Mesh(new THREE.BoxGeometry(10, 0.04, 0.1), accentMat);
+  guide.position.set(0, -0.63, -2.2);
+  g.add(guide);
+  storeMats(g);
+})();
+
+// FEEDER BANK LEFT
+(function(){
+  const g = partGroups['feeder_bank_l'];
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 4, 7), navyMat);
+  body.position.set(-6.5, 0.5, 0);
+  body.castShadow = true;
+  g.add(body);
+  // Tape reel rows
+  for(let row=0;row<3;row++){
+    for(let col=0;col<8;col++){
+      const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.12, 12), steelMat);
+      reel.rotation.z = Math.PI/2;
+      reel.position.set(-7.3, 1.8 - row*1.2, -2.8 + col*0.8);
+      g.add(reel);
+      // Reel hub
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.14, 8), darkMat);
+      hub.rotation.z = Math.PI/2;
+      hub.position.set(-7.3, 1.8 - row*1.2, -2.8 + col*0.8);
+      g.add(hub);
+    }
+  }
+  // Accent stripe
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 4.1, 0.06), accentMat);
+  stripe.position.set(-5.72, 0.5, 3.52);
+  g.add(stripe);
+  storeMats(g);
+})();
+
+// FEEDER BANK RIGHT
+(function(){
+  const g = partGroups['feeder_bank_r'];
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 4, 7), navyMat);
+  body.position.set(6.5, 0.5, 0);
+  body.castShadow = true;
+  g.add(body);
+  for(let row=0;row<3;row++){
+    for(let col=0;col<8;col++){
+      const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.12, 12), steelMat);
+      reel.rotation.z = Math.PI/2;
+      reel.position.set(7.3, 1.8 - row*1.2, -2.8 + col*0.8);
+      g.add(reel);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.14, 8), darkMat);
+      hub.rotation.z = Math.PI/2;
+      hub.position.set(7.3, 1.8 - row*1.2, -2.8 + col*0.8);
+      g.add(hub);
+    }
+  }
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 4.1, 0.06), accentMat);
+  stripe.position.set(5.72, 0.5, 3.52);
+  g.add(stripe);
+  storeMats(g);
+})();
+
+// VISION CAMERA
+(function(){
+  const g = partGroups['vision_camera'];
+  // Camera body
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.6, 16), darkMat);
+  body.position.set(0, -1.5, 0);
+  g.add(body);
+  // Lens (glass disc on top)
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.08, 16), glassMat);
+  lens.position.set(0, -1.15, 0);
+  g.add(lens);
+  // Accent ring
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.02, 8, 24), accentMat);
+  ring.position.set(0, -1.2, 0);
+  g.add(ring);
+  // LED ring light
+  for(let i=0;i<8;i++){
+    const angle = (i/8)*Math.PI*2;
+    const led = new THREE.Mesh(
+      new THREE.SphereGeometry(0.03, 6, 6),
+      mat(0xFFFFFF, {emissive:0xFFFFFF, emissiveIntensity:0.6})
+    );
+    led.position.set(Math.cos(angle)*0.3, -1.15, Math.sin(angle)*0.3);
+    g.add(led);
+  }
+  storeMats(g);
+})();
+
+// PCB FIXTURE
+(function(){
+  const g = partGroups['pcb_fixture'];
+  // Support plate
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(6, 0.15, 4), lightMat);
+  plate.position.set(0, -1.0, 0);
+  plate.receiveShadow = true;
+  g.add(plate);
+  // PCB board on top (green)
+  const pcb = new THREE.Mesh(
+    new THREE.BoxGeometry(4.5, 0.08, 3),
+    mat(0x1B5E20, {r:0.6, m:0.1})
+  );
+  pcb.position.set(0, -0.88, 0);
+  g.add(pcb);
+  // PCB copper traces
+  for(let i=0;i<6;i++){
+    const trace = new THREE.Mesh(
+      new THREE.BoxGeometry(3+Math.random()*1.5, 0.01, 0.03),
+      mat(0xB87333, {m:0.7, r:0.2})
+    );
+    trace.position.set(Math.random()*0.5-0.25, -0.83, -1.2+i*0.48);
+    g.add(trace);
+  }
+  // Support pins
+  for(let x=-2;x<=2;x+=1){
+    for(let z=-1;z<=1;z+=1){
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 6), steelMat);
+      pin.position.set(x, -0.85, z);
+      g.add(pin);
+    }
+  }
+  storeMats(g);
+})();
+
+// CONTROL PANEL (angled)
+(function(){
+  const g = partGroups['control_panel'];
+  // Panel body
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2, 0.3), navyMat);
+  body.position.set(6, 0.5, 3);
+  body.rotation.y = -0.3;
+  body.rotation.x = -0.15;
+  body.castShadow = true;
+  g.add(body);
+  // Screen face (emissive)
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.6, 0.02), screenMat);
+  screen.position.set(6, 0.6, 3.17);
+  screen.rotation.y = -0.3;
+  screen.rotation.x = -0.15;
+  g.add(screen);
+  // Bezel
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.75, 0.01), darkMat);
+  bezel.position.set(6, 0.6, 3.16);
+  bezel.rotation.y = -0.3;
+  bezel.rotation.x = -0.15;
+  g.add(bezel);
+  // Stand arm
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.5, 8), steelMat);
+  arm.position.set(6, -0.8, 3);
+  g.add(arm);
+  // Accent line on panel
+  const accent = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.02), accentMat);
+  accent.position.set(6, 1.52, 3.17);
+  accent.rotation.y = -0.3;
+  g.add(accent);
+  storeMats(g);
+})();
+
+// LASER FIDUCIAL SCANNER
+(function(){
+  const g = partGroups['laser_align'];
+  // Scanner housing
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.5, 0.5), darkMat);
+  body.position.set(-5, -1.2, 3);
+  body.castShadow = true;
+  g.add(body);
+  // Lens window
+  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.02), glassMat);
+  lens.position.set(-5, -1.1, 3.27);
+  g.add(lens);
+  // Laser beam (thin red cylinder going down)
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1.5, 4), laserMat);
+  beam.position.set(-5, -0.45, 3);
+  g.add(beam);
+  // Accent dot
+  const dot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.04, 6, 6),
+    mat(0xFF2200, {emissive:0xFF2200, emissiveIntensity:1.0})
+  );
+  dot.position.set(-5, -1.45, 3);
+  g.add(dot);
+  // Mounting bracket
+  const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.8, 0.15), steelMat);
+  bracket.position.set(-5.3, -1.2, 3);
+  g.add(bracket);
+  storeMats(g);
+})();
+
+// ─── ORBIT CONTROLS ───
+let isDragging = false, prevMouse = {x:0,y:0};
+let sph = { theta: 0.6, phi: 1.0, radius: 26 };
+let autoRotate = true;
+const lookAt = new THREE.Vector3(0, 0, 0);
+
+function updateCam(){
+  camera.position.x = sph.radius * Math.sin(sph.phi) * Math.sin(sph.theta);
+  camera.position.y = sph.radius * Math.cos(sph.phi);
+  camera.position.z = sph.radius * Math.sin(sph.phi) * Math.cos(sph.theta);
+  camera.lookAt(lookAt);
+}
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  isDragging = true;
+  prevMouse = {x:e.clientX, y:e.clientY};
+  autoRotate = false;
+  document.getElementById('hint').style.opacity = '0';
+});
+window.addEventListener('pointerup', () => isDragging = false);
+window.addEventListener('pointermove', e => {
+  if(!isDragging) return;
+  sph.theta -= (e.clientX - prevMouse.x) * 0.005;
+  sph.phi = Math.max(0.3, Math.min(2.5, sph.phi + (e.clientY - prevMouse.y)*0.005));
+  prevMouse = {x:e.clientX, y:e.clientY};
+});
+renderer.domElement.addEventListener('wheel', e => {
+  e.preventDefault();
+  sph.radius = Math.max(12, Math.min(50, sph.radius + e.deltaY*0.025));
+}, {passive:false});
+
+// ─── RAYCASTER & INTERACTION ───
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+let hoveredPart = null, selectedPart = null;
+const hlEmissive = new THREE.Color(0xFF6B35);
+
+const tooltip = document.getElementById('tooltip');
+const tipName = document.getElementById('tip-name');
+const tipSku = document.getElementById('tip-sku');
+const detailPopup = document.getElementById('detail-popup');
+const dcName = document.getElementById('dc-name');
+const dcSku = document.getElementById('dc-sku');
+const dcDesc = document.getElementById('dc-desc');
+const dcGrid = document.getElementById('dc-grid');
+
+function findPartId(obj){
+  while(obj && !obj.userData.partId) obj = obj.parent;
+  return obj ? obj.userData.partId : null;
+}
+
+function getAllMeshes(){
+  const arr = [];
+  Object.values(partGroups).forEach(g => g.traverse(c => { if(c.isMesh) arr.push(c); }));
+  return arr;
+}
+
+function setPartHighlight(pid, on){
+  if(!partGroups[pid]) return;
+  partGroups[pid].traverse(c => {
+    if(!c.isMesh) return;
+    if(on){
+      c.material.emissive = hlEmissive.clone();
+      c.material.emissiveIntensity = 0.6;
+    } else {
+      c.material.emissive = new THREE.Color(0);
+      c.material.emissiveIntensity = 0;
+    }
+  });
+}
+
+function setXRayAllExcept(exceptId){
+  PARTS.forEach(p => {
+    if(p.id === exceptId) return;
+    partGroups[p.id].traverse(c => {
+      if(!c.isMesh) return;
+      c.material.wireframe = true;
+      c.material.transparent = true;
+      c.material.opacity = 0.15;
+      c.material.color = new THREE.Color(0xFF6B35);
+      c.material.emissive = new THREE.Color(0x331500);
+      c.material.emissiveIntensity = 0.2;
+    });
+  });
+}
+
+function restoreAllMats(){
+  PARTS.forEach(p => {
+    partGroups[p.id].traverse(c => {
+      if(!c.isMesh) return;
+      const orig = origMats.get(c.uuid);
+      if(orig){
+        c.material.wireframe = false;
+        c.material.transparent = orig.transparent;
+        c.material.opacity = orig.opacity;
+        c.material.color.copy(orig.color);
+        c.material.emissive = new THREE.Color(orig.emissive || 0);
+        c.material.emissiveIntensity = orig.emissiveIntensity || 0;
+      }
+    });
+  });
+}
+
+window.addEventListener('pointermove', e => {
+  mouse.x = (e.clientX / window.innerWidth)*2 - 1;
+  mouse.y = -(e.clientY / window.innerHeight)*2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(getAllMeshes());
+  const pid = hits.length ? findPartId(hits[0].object) : null;
+
+  if(pid !== hoveredPart){
+    if(hoveredPart && hoveredPart !== selectedPart) setPartHighlight(hoveredPart, false);
+    hoveredPart = pid;
+    if(hoveredPart && hoveredPart !== selectedPart) setPartHighlight(hoveredPart, true);
+  }
+
+  if(hoveredPart && !selectedPart){
+    const d = PARTS.find(p => p.id === hoveredPart);
+    if(d){
+      tipName.textContent = d.name;
+      tipSku.textContent = d.sku;
+      tooltip.classList.add('visible');
+      let tx = e.clientX+18, ty = e.clientY-15;
+      if(tx+200 > window.innerWidth) tx = e.clientX-210;
+      tooltip.style.left = tx+'px';
+      tooltip.style.top = ty+'px';
+    }
+  } else {
+    tooltip.classList.remove('visible');
+  }
+  renderer.domElement.style.cursor = hoveredPart ? 'pointer' : 'grab';
+});
+
+renderer.domElement.addEventListener('click', e => {
+  if(isDragging) return;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(getAllMeshes());
+  const pid = hits.length ? findPartId(hits[0].object) : null;
+  if(pid && pid !== selectedPart){
+    selectPart(pid, e.clientX, e.clientY);
+  } else if(!pid){
+    closeDetail();
+  }
+});
+
+function selectPart(pid, mx, my){
+  selectedPart = pid;
+  tooltip.classList.remove('visible');
+  restoreAllMats();
+  setXRayAllExcept(pid);
+  setPartHighlight(pid, true);
+
+  partGroups[pid].traverse(c => {
+    if(!c.isMesh) return;
+    const orig = origMats.get(c.uuid);
+    if(orig){
+      c.material.wireframe = false;
+      c.material.transparent = orig.transparent;
+      c.material.opacity = orig.opacity;
+      c.material.color.copy(orig.color);
+    }
+    c.material.emissive = hlEmissive.clone();
+    c.material.emissiveIntensity = 0.5;
+  });
+
+  const d = PARTS.find(p => p.id === pid);
+  if(!d) return;
+  dcName.textContent = d.name;
+  dcSku.textContent = d.sku;
+  dcDesc.textContent = d.desc;
+  dcGrid.innerHTML = `
+    <div class="dc-cell"><div class="dc-label">Manufacturer</div><div class="dc-value">${d.manufacturer}</div></div>
+    <div class="dc-cell"><div class="dc-label">Country</div><div class="dc-value">${d.country}</div></div>
+    <div class="dc-cell"><div class="dc-label">Supplier Score</div><div class="dc-value">${d.supplierScore}</div></div>
+    <div class="dc-cell"><div class="dc-label">In Stock</div><div class="dc-value">${d.stock} units</div></div>
+    <div class="dc-cell"><div class="dc-label">Est. Cost</div><div class="dc-value">${d.cost}</div></div>
+    <div class="dc-cell"><div class="dc-label">Failure Rate</div><div class="dc-value ${d.failColor}">${d.failRate}</div></div>
+  `;
+  let px = mx + 24, py = my - 60;
+  if(px + 360 > window.innerWidth) px = mx - 370;
+  if(py + 300 > window.innerHeight) py = window.innerHeight - 320;
+  if(py < 70) py = 70;
+  detailPopup.style.left = px+'px';
+  detailPopup.style.top = py+'px';
+  detailPopup.classList.add('visible');
+}
+
+function closeDetail(){
+  selectedPart = null;
+  detailPopup.classList.remove('visible');
+  restoreAllMats();
+}
+window.closeDetail = closeDetail;
+
+// ─── EXPLODED VIEW ───
+let isExploded = false;
+const explodeOffsets = {
+  main_frame:     [0, 0, 0],
+  x_gantry:       [0, 4, 0],
+  y_carriage:     [2, 5, 0],
+  placement_head: [2, 7, 0],
+  nozzle_rack:    [5, 2, 3],
+  conveyor_l:     [0, 0, 4],
+  conveyor_r:     [0, 0, -4],
+  feeder_bank_l:  [-5, 2, 0],
+  feeder_bank_r:  [5, 2, 0],
+  vision_camera:  [0, -3, 0],
+  pcb_fixture:    [0, -2, 3],
+  control_panel:  [6, 3, 4],
+  laser_align:    [-5, -2, 4],
+};
+const curOffsets = {};
+PARTS.forEach(p => curOffsets[p.id] = new THREE.Vector3());
+
+function toggleExplode(){
+  isExploded = !isExploded;
+  document.getElementById('btn-explode').classList.toggle('active', isExploded);
+  if(isExploded) closeDetail();
+}
+window.toggleExplode = toggleExplode;
+
+// ─── X-RAY MODE ───
+let isXRay = false;
+function toggleXRay(){
+  isXRay = !isXRay;
+  document.getElementById('btn-xray').classList.toggle('active', isXRay);
+  PARTS.forEach(p => {
+    partGroups[p.id].traverse(c => {
+      if(!c.isMesh) return;
+      if(isXRay){
+        c.material.wireframe = true;
+        c.material.transparent = true;
+        c.material.opacity = 0.4;
+        c.material.color = new THREE.Color(0xFF6B35);
+        c.material.emissive = new THREE.Color(0x331500);
+        c.material.emissiveIntensity = 0.3;
+      } else {
+        const orig = origMats.get(c.uuid);
+        if(orig){
+          c.material.wireframe = false;
+          c.material.transparent = orig.transparent;
+          c.material.opacity = orig.opacity;
+          c.material.color.copy(orig.color);
+          c.material.emissive = new THREE.Color(orig.emissive || 0);
+          c.material.emissiveIntensity = orig.emissiveIntensity || 0;
+        }
+      }
+    });
+  });
+}
+window.toggleXRay = toggleXRay;
+
+// ─── SPECS PANEL ───
+let specsOpen = false;
+function toggleSpecs(){
+  specsOpen = !specsOpen;
+  document.getElementById('btn-specs').classList.toggle('active', specsOpen);
+  document.getElementById('specs-panel').classList.toggle('open', specsOpen);
+}
+window.toggleSpecs = toggleSpecs;
+
+function resetView(){
+  autoRotate = true;
+  sph = {theta:0.6, phi:1.0, radius:26};
+  closeDetail();
+  if(isExploded) toggleExplode();
+  if(isXRay) toggleXRay();
+}
+window.resetView = resetView;
+
+const partListEl = document.getElementById('part-list');
+PARTS.forEach(p => {
+  const el = document.createElement('div');
+  el.className = 'sp-part';
+  el.innerHTML = `<div class="dot"></div><span class="nm">${p.name}</span>`;
+  el.addEventListener('click', () => selectPart(p.id, window.innerWidth/2, window.innerHeight/2));
+  el.addEventListener('mouseenter', () => { if(!selectedPart) setPartHighlight(p.id, true); });
+  el.addEventListener('mouseleave', () => { if(!selectedPart) setPartHighlight(p.id, false); });
+  partListEl.appendChild(el);
+});
+
+// ─── ANIMATE ───
+const clock = new THREE.Clock();
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  if(autoRotate) sph.theta += dt * 0.10;
+  updateCam();
+
+  PARTS.forEach(p => {
+    const t = isExploded ? new THREE.Vector3(...(explodeOffsets[p.id]||[0,0,0])) : new THREE.Vector3();
+    curOffsets[p.id].lerp(t, 0.06);
+    partGroups[p.id].position.copy(curOffsets[p.id]);
+  });
+
+  // Spin placement head turret disc
+  if(partGroups['placement_head'] && partGroups['placement_head'].children[1]){
+    partGroups['placement_head'].children[1].rotation.y += dt * 1.2;
+  }
+
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SimCore — Drone Explorer</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --navy: #1E2D4D;
+    --cyan: #4ECDC4;
+    --bg: #1a1a2e;
+  }
+  body {
+    font-family: 'Inter', sans-serif;
+    background: #111;
+    color: white;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+  #canvas-container { position: absolute; inset: 0; z-index: 1; }
+  canvas { display: block; }
+
+  .title-bar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    background: linear-gradient(180deg, rgba(0,0,0,0.7) 0%, transparent 100%);
+    pointer-events: none;
+  }
+  .title-bar h1 {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: white;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .title-bar h1 .sep { width: 1px; height: 22px; background: rgba(255,255,255,0.25); }
+  .title-bar h1 .drone-text { color: var(--cyan); }
+
+  .controls {
+    position: fixed;
+    top: 16px;
+    right: 20px;
+    display: flex;
+    gap: 6px;
+    z-index: 100;
+  }
+  .ctrl-btn {
+    padding: 8px 14px;
+    border: 1px solid rgba(255,255,255,0.15);
+    background: rgba(0,0,0,0.5);
+    backdrop-filter: blur(8px);
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.7);
+    cursor: pointer;
+    transition: all 0.2s;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .ctrl-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+  .ctrl-btn.active { background: var(--cyan); color: var(--navy); border-color: var(--cyan); }
+
+  .tooltip {
+    position: fixed;
+    pointer-events: none;
+    z-index: 200;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.2s, transform 0.2s;
+  }
+  .tooltip.visible { opacity: 1; transform: translateY(0); }
+  .tooltip-inner {
+    background: rgba(15,20,35,0.92);
+    border: 1px solid rgba(78,205,196,0.3);
+    border-radius: 10px;
+    padding: 12px 16px;
+    backdrop-filter: blur(12px);
+    min-width: 180px;
+  }
+  .tooltip-inner .t-name { font-size: 14px; font-weight: 600; color: var(--cyan); }
+  .tooltip-inner .t-sku { font-size: 10px; color: rgba(255,255,255,0.35); font-family: monospace; margin-top: 2px; }
+  .tooltip-inner .t-hint { font-size: 10px; color: rgba(255,255,255,0.4); margin-top: 6px; font-style: italic; }
+
+  .detail-popup {
+    position: fixed;
+    z-index: 300;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s, transform 0.3s;
+    transform: translateY(12px);
+  }
+  .detail-popup.visible { opacity: 1; pointer-events: auto; transform: translateY(0); }
+  .detail-card {
+    background: rgba(12,16,30,0.96);
+    border: 1px solid rgba(78,205,196,0.25);
+    border-radius: 14px;
+    padding: 0;
+    backdrop-filter: blur(20px);
+    width: 340px;
+    overflow: hidden;
+  }
+  .detail-card .dc-header {
+    padding: 18px 20px 14px;
+    border-bottom: 1px solid rgba(78,205,196,0.12);
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+  .detail-card .dc-header .dc-name { font-size: 16px; font-weight: 700; color: var(--cyan); }
+  .detail-card .dc-header .dc-sku { font-size: 10px; color: rgba(255,255,255,0.35); font-family: monospace; margin-top: 3px; }
+  .detail-card .dc-close {
+    width: 28px; height: 28px;
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 6px;
+    background: none;
+    color: rgba(255,255,255,0.5);
+    cursor: pointer;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s;
+  }
+  .detail-card .dc-close:hover { border-color: var(--cyan); color: var(--cyan); }
+  .detail-card .dc-desc {
+    padding: 14px 20px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: rgba(255,255,255,0.6);
+    border-bottom: 1px solid rgba(78,205,196,0.08);
+  }
+  .detail-card .dc-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+  }
+  .detail-card .dc-cell {
+    padding: 10px 20px;
+    border-bottom: 1px solid rgba(78,205,196,0.06);
+    border-right: 1px solid rgba(78,205,196,0.06);
+  }
+  .detail-card .dc-cell:nth-child(2n) { border-right: none; }
+  .detail-card .dc-cell .dc-label { font-size: 9px; text-transform: uppercase; letter-spacing: 0.8px; color: rgba(255,255,255,0.3); margin-bottom: 3px; }
+  .detail-card .dc-cell .dc-value { font-size: 13px; font-weight: 600; color: rgba(255,255,255,0.85); }
+  .detail-card .dc-cell .dc-value.green { color: #4ADE80; }
+  .detail-card .dc-cell .dc-value.yellow { color: #FBBF24; }
+  .detail-card .dc-cell .dc-value.red { color: #F87171; }
+
+  .hint {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 11px;
+    color: rgba(255,255,255,0.35);
+    z-index: 50;
+    background: rgba(0,0,0,0.4);
+    padding: 8px 18px;
+    border-radius: 20px;
+    backdrop-filter: blur(8px);
+    transition: opacity 0.5s;
+    letter-spacing: 0.3px;
+  }
+
+  .specs-panel {
+    position: fixed;
+    top: 70px; right: 16px; bottom: 16px;
+    width: 280px;
+    background: rgba(12,16,30,0.92);
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(78,205,196,0.12);
+    border-radius: 14px;
+    z-index: 90;
+    overflow-y: auto;
+    transform: translateX(calc(100% + 32px));
+    transition: transform 0.4s cubic-bezier(0.16,1,0.3,1);
+    padding: 20px;
+  }
+  .specs-panel.open { transform: translateX(0); }
+  .specs-panel::-webkit-scrollbar { width: 4px; }
+  .specs-panel::-webkit-scrollbar-thumb { background: rgba(78,205,196,0.2); border-radius: 2px; }
+  .specs-panel h3 { font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; color: rgba(255,255,255,0.3); margin-bottom: 14px; }
+  .sp-group { margin-bottom: 20px; }
+  .sp-group .sp-title { font-size: 13px; font-weight: 600; color: var(--cyan); margin-bottom: 10px; padding-left: 10px; border-left: 2px solid var(--cyan); }
+  .sp-row { display: flex; justify-content: space-between; padding: 5px 0; font-size: 12px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+  .sp-row .l { color: rgba(255,255,255,0.4); }
+  .sp-row .v { font-weight: 500; color: rgba(255,255,255,0.8); }
+  .sp-part {
+    padding: 8px 10px; border-radius: 8px; cursor: pointer; transition: background 0.15s;
+    display: flex; align-items: center; gap: 8px; margin-bottom: 3px; font-size: 12px;
+  }
+  .sp-part:hover { background: rgba(78,205,196,0.1); }
+  .sp-part .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--cyan); flex-shrink: 0; }
+  .sp-part .nm { color: rgba(255,255,255,0.7); }
+</style>
+</head>
+<body>
+
+<div class="title-bar">
+  <h1>
+    <span style="color:white;font-weight:800;letter-spacing:2px">SimCore</span>
+    <span class="sep"></span>
+    <span class="drone-text">Drone</span>
+  </h1>
+</div>
+
+<div class="controls">
+  <button class="ctrl-btn" id="btn-explode" onclick="toggleExplode()">Exploded</button>
+  <button class="ctrl-btn" id="btn-xray" onclick="toggleXRay()">X-Ray</button>
+  <button class="ctrl-btn" id="btn-specs" onclick="toggleSpecs()">Specs</button>
+  <button class="ctrl-btn" id="btn-reset" onclick="resetView()">Reset</button>
+</div>
+
+<div class="tooltip" id="tooltip">
+  <div class="tooltip-inner">
+    <div class="t-name" id="tip-name"></div>
+    <div class="t-sku" id="tip-sku"></div>
+    <div class="t-hint">Click for details</div>
+  </div>
+</div>
+
+<div class="detail-popup" id="detail-popup">
+  <div class="detail-card">
+    <div class="dc-header">
+      <div><div class="dc-name" id="dc-name"></div><div class="dc-sku" id="dc-sku"></div></div>
+      <button class="dc-close" onclick="closeDetail()">&#x2715;</button>
+    </div>
+    <div class="dc-desc" id="dc-desc"></div>
+    <div class="dc-grid" id="dc-grid"></div>
+  </div>
+</div>
+
+<div class="specs-panel" id="specs-panel">
+  <h3>Aircraft Specifications</h3>
+  <div class="sp-group"><div class="sp-title">General</div>
+    <div class="sp-row"><span class="l">Model</span><span class="v">LA-X9 Reaper</span></div>
+    <div class="sp-row"><span class="l">Wingspan</span><span class="v">20.1 m</span></div>
+    <div class="sp-row"><span class="l">Length</span><span class="v">11.0 m</span></div>
+    <div class="sp-row"><span class="l">MTOW</span><span class="v">4,760 kg</span></div>
+    <div class="sp-row"><span class="l">Endurance</span><span class="v">27+ hours</span></div>
+  </div>
+  <div class="sp-group"><div class="sp-title">Performance</div>
+    <div class="sp-row"><span class="l">Max Speed</span><span class="v">482 km/h</span></div>
+    <div class="sp-row"><span class="l">Cruise</span><span class="v">313 km/h</span></div>
+    <div class="sp-row"><span class="l">Ceiling</span><span class="v">15,240 m</span></div>
+    <div class="sp-row"><span class="l">Range</span><span class="v">1,850 km</span></div>
+  </div>
+  <div class="sp-group"><div class="sp-title">Powerplant</div>
+    <div class="sp-row"><span class="l">Engine</span><span class="v">TPE331-10T</span></div>
+    <div class="sp-row"><span class="l">Power</span><span class="v">900 shp</span></div>
+  </div>
+  <div class="sp-group"><div class="sp-title">Components</div><div id="part-list"></div></div>
+</div>
+
+<div class="hint" id="hint">Drag to rotate &middot; Scroll to zoom &middot; Hover &amp; click parts for details</div>
+<div id="canvas-container"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const PARTS = [
+  { id:'fuselage', name:'Main Fuselage', sku:'LA-X9-FUS-100',
+    desc:'Carbon-fiber composite monocoque fuselage housing avionics bay, fuel bladder, and primary wiring harness.',
+    manufacturer:'Israel Aerospace Industries', country:'Israel', supplierScore:'A+',
+    stock: 12, cost:'$185,000', failRate:'0.3%', failColor:'green' },
+  { id:'nose', name:'Radome & Sensor Bay', sku:'LA-X9-RAD-110',
+    desc:'Forward radome housing AN/APY-8 Lynx SAR/GMTI radar and weather sensors.',
+    manufacturer:'Elta Systems', country:'Israel', supplierScore:'A',
+    stock: 8, cost:'$92,000', failRate:'1.1%', failColor:'green' },
+  { id:'camera', name:'EO/IR Sensor Turret (MTS-B)', sku:'LA-X9-CAM-210',
+    desc:'Multi-spectral electro-optical/infrared gimbal. Full 360° azimuth, AI-assisted tracking, laser designator.',
+    manufacturer:'Rafael Advanced Defense', country:'Israel', supplierScore:'A+',
+    stock: 6, cost:'$420,000', failRate:'1.8%', failColor:'green' },
+  { id:'wing_l', name:'Port Wing Assembly', sku:'LA-X9-WNG-301',
+    desc:'High-aspect-ratio composite wing with 3 hardpoints, integral fuel tank, and de-icing system.',
+    manufacturer:'Airbus Defence', country:'Germany', supplierScore:'A',
+    stock: 4, cost:'$310,000', failRate:'0.5%', failColor:'green' },
+  { id:'wing_r', name:'Starboard Wing Assembly', sku:'LA-X9-WNG-302',
+    desc:'Symmetric starboard wing with pitot-static probe, aileron servos, and nav/strobe lights.',
+    manufacturer:'Airbus Defence', country:'Germany', supplierScore:'A',
+    stock: 4, cost:'$310,000', failRate:'0.5%', failColor:'green' },
+  { id:'vtail', name:'V-Tail Stabilizer', sku:'LA-X9-VTL-400',
+    desc:'Ruddervator-equipped inverted V-tail. Reduced RCS profile with composite skin panels.',
+    manufacturer:'Elbit Systems', country:'Israel', supplierScore:'A-',
+    stock: 10, cost:'$78,000', failRate:'2.1%', failColor:'yellow' },
+  { id:'engine', name:'Turboprop Engine & Propeller', sku:'LA-X9-ENG-500',
+    desc:'Honeywell TPE331-10T turboprop driving a 4-blade constant-speed pusher propeller.',
+    manufacturer:'Honeywell Aerospace', country:'USA', supplierScore:'A+',
+    stock: 3, cost:'$890,000', failRate:'0.9%', failColor:'green' },
+  { id:'gps', name:'SATCOM / GPS Dome', sku:'LA-X9-GPS-610',
+    desc:'Ku-band SATCOM datalink with dual-redundant GPS/INS and encrypted beyond-line-of-sight telemetry.',
+    manufacturer:'Thales Group', country:'France', supplierScore:'B+',
+    stock: 15, cost:'$145,000', failRate:'3.2%', failColor:'yellow' },
+  { id:'landing', name:'Retractable Landing Gear', sku:'LA-X9-LDG-700',
+    desc:'Tricycle configuration with oleo-pneumatic struts. Retractable nose and main gear for cruise drag reduction.',
+    manufacturer:'Liebherr Aerospace', country:'Germany', supplierScore:'A',
+    stock: 7, cost:'$62,000', failRate:'1.4%', failColor:'green' },
+  { id:'missile_l', name:'AGM-114 Hellfire (Port Inner)', sku:'LA-X9-WPN-801',
+    desc:'Laser-guided anti-tank missile. Semi-active laser homing, 9 kg tandem HEAT warhead.',
+    manufacturer:'Lockheed Martin', country:'USA', supplierScore:'A+',
+    stock: 48, cost:'$117,000', failRate:'0.2%', failColor:'green' },
+  { id:'missile_r', name:'AGM-114 Hellfire (Stbd Inner)', sku:'LA-X9-WPN-802',
+    desc:'Laser-guided anti-tank missile, starboard inner pylon.',
+    manufacturer:'Lockheed Martin', country:'USA', supplierScore:'A+',
+    stock: 48, cost:'$117,000', failRate:'0.2%', failColor:'green' },
+  { id:'missile_l2', name:'AGM-114 Hellfire (Port Outer)', sku:'LA-X9-WPN-803',
+    desc:'Laser-guided anti-tank missile, port outer pylon. Extended range seeker variant.',
+    manufacturer:'Lockheed Martin', country:'USA', supplierScore:'A+',
+    stock: 32, cost:'$124,000', failRate:'0.3%', failColor:'green' },
+  { id:'missile_r2', name:'AGM-114 Hellfire (Stbd Outer)', sku:'LA-X9-WPN-804',
+    desc:'Laser-guided anti-tank missile, starboard outer pylon. Extended range seeker variant.',
+    manufacturer:'Lockheed Martin', country:'USA', supplierScore:'A+',
+    stock: 32, cost:'$124,000', failRate:'0.3%', failColor:'green' },
+  { id:'missile_l3', name:'GBU-12 Paveway (Port Tip)', sku:'LA-X9-WPN-805',
+    desc:'Laser-guided 500lb bomb, port wingtip pylon. GPS/INS backup guidance.',
+    manufacturer:'Raytheon', country:'USA', supplierScore:'A',
+    stock: 20, cost:'$21,000', failRate:'0.1%', failColor:'green' },
+  { id:'missile_r3', name:'GBU-12 Paveway (Stbd Tip)', sku:'LA-X9-WPN-806',
+    desc:'Laser-guided 500lb bomb, starboard wingtip pylon. GPS/INS backup guidance.',
+    manufacturer:'Raytheon', country:'USA', supplierScore:'A',
+    stock: 20, cost:'$21,000', failRate:'0.1%', failColor:'green' },
+  { id:'antenna', name:'UHF/VHF Blade Antenna', sku:'LA-X9-ANT-650',
+    desc:'Dual-band communication antenna for line-of-sight command link and IFF transponder.',
+    manufacturer:'IAI ELTA', country:'Israel', supplierScore:'A',
+    stock: 22, cost:'$18,500', failRate:'4.5%', failColor:'red' },
+];
+
+const container = document.getElementById('canvas-container');
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(35, window.innerWidth/window.innerHeight, 0.1, 500);
+camera.position.set(12, 6, 16);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+container.appendChild(renderer.domElement);
+
+const bgCanvas = document.createElement('canvas');
+bgCanvas.width = 1024; bgCanvas.height = 512;
+const bgCtx = bgCanvas.getContext('2d');
+const skyGrad = bgCtx.createLinearGradient(0,0,0,512);
+skyGrad.addColorStop(0, '#1E2D4D');
+skyGrad.addColorStop(0.25, '#2E4A7A');
+skyGrad.addColorStop(0.45, '#5A8BBF');
+skyGrad.addColorStop(0.52, '#8BB8D9');
+skyGrad.addColorStop(0.55, '#6b6e72');
+skyGrad.addColorStop(0.6, '#4a4a4a');
+skyGrad.addColorStop(1, '#333333');
+bgCtx.fillStyle = skyGrad;
+bgCtx.fillRect(0,0,1024,512);
+bgCtx.globalAlpha = 0.15;
+bgCtx.fillStyle = '#445566';
+for(let i=0;i<8;i++){
+  const x = (i*137)%1024, w = 30+(i*43)%60, h = 15+(i*29)%40;
+  bgCtx.fillRect(x, 240-h, w, h);
+}
+bgCtx.globalAlpha = 1;
+const bgTex = new THREE.CanvasTexture(bgCanvas);
+bgTex.mapping = THREE.EquirectangularReflectionMapping;
+scene.background = bgTex;
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+const key = new THREE.DirectionalLight(0xffffff, 0.9);
+key.position.set(15, 20, 10);
+key.castShadow = true;
+key.shadow.mapSize.set(2048,2048);
+key.shadow.camera.far = 60;
+key.shadow.camera.left = -20; key.shadow.camera.right = 20;
+key.shadow.camera.top = 20; key.shadow.camera.bottom = -20;
+scene.add(key);
+const fill = new THREE.DirectionalLight(0x4ECDC4, 0.15);
+fill.position.set(-10,5,-8);
+scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffffff, 0.25);
+rim.position.set(-8,4,12);
+scene.add(rim);
+
+const groundCanvas = document.createElement('canvas');
+groundCanvas.width = 512; groundCanvas.height = 512;
+const gCtx = groundCanvas.getContext('2d');
+gCtx.fillStyle = '#3a3a3a';
+gCtx.fillRect(0,0,512,512);
+for(let i=0;i<15000;i++){
+  const x = (i*23)%512, y = (i*47)%512;
+  const b = 45 + (i*7)%25;
+  gCtx.fillStyle = `rgb(${b},${b},${b})`;
+  gCtx.fillRect(x,y,1+(i%2),1+(i%2));
+}
+gCtx.strokeStyle = '#555';
+gCtx.lineWidth = 3;
+gCtx.setLineDash([20,15]);
+gCtx.beginPath(); gCtx.moveTo(256,0); gCtx.lineTo(256,512); gCtx.stroke();
+const asphaltTex = new THREE.CanvasTexture(groundCanvas);
+asphaltTex.wrapS = asphaltTex.wrapT = THREE.RepeatWrapping;
+asphaltTex.repeat.set(6,6);
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(100,100),
+  new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.85, metalness: 0.05 })
+);
+ground.rotation.x = -Math.PI/2;
+ground.position.y = -3;
+ground.receiveShadow = true;
+scene.add(ground);
+
+function mat(color, opts={}){
+  return new THREE.MeshStandardMaterial({ color, roughness: opts.r??0.45, metalness: opts.m??0.2, flatShading: false, ...opts });
+}
+const bodyGray = mat(0x1E2D4D);
+const bodyDark = mat(0x2A3A5C);
+const accentCyan = mat(0x4ECDC4, {m:0.4, r:0.3});
+const darkPart = mat(0x222222, {m:0.6, r:0.2});
+const glassMat = mat(0x66AADD, {r:0.1, m:0.1, transparent:true, opacity:0.35});
+const missileMat = mat(0x888888, {m:0.5, r:0.3});
+const engineMat = mat(0x555555, {m:0.6, r:0.3});
+const whiteMat = mat(0xEEEEEE, {r:0.5});
+const origMats = new Map();
+
+const droneGroup = new THREE.Group();
+scene.add(droneGroup);
+const partGroups = {};
+PARTS.forEach(p => {
+  const g = new THREE.Group();
+  g.userData = { partId: p.id };
+  partGroups[p.id] = g;
+  droneGroup.add(g);
+});
+
+function storeMats(g){
+  g.traverse(c => { if(c.isMesh) origMats.set(c.uuid, c.material.clone()); });
+}
+
+(function(){
+  const g = partGroups['fuselage'];
+  const pts = [];
+  for(let i=0;i<=30;i++){
+    const t = i/30;
+    const x = t*10 - 5;
+    let r;
+    if(t<0.08) r = 0.15 + t*5;
+    else if(t<0.2) r = 0.55 + (t-0.08)*0.8;
+    else if(t<0.65) r = 0.65;
+    else r = 0.65 * Math.pow(1-(t-0.65)/0.35, 0.6);
+    pts.push(new THREE.Vector2(Math.max(r,0.08), x));
+  }
+  const fGeo = new THREE.LatheGeometry(pts, 32);
+  const f = new THREE.Mesh(fGeo, bodyGray);
+  f.rotation.z = Math.PI/2;
+  f.castShadow = true;
+  g.add(f);
+  const hGeo = new THREE.CylinderGeometry(0.35, 0.45, 3.5, 16, 1, false, 0, Math.PI);
+  const hump = new THREE.Mesh(hGeo, bodyGray);
+  hump.rotation.z = Math.PI/2;
+  hump.rotation.y = Math.PI;
+  hump.position.set(-0.5, 0.55, 0);
+  hump.castShadow = true;
+  g.add(hump);
+  const sGeo = new THREE.BoxGeometry(6, 0.04, 0.06);
+  const stripe = new THREE.Mesh(sGeo, accentCyan);
+  stripe.position.set(-0.5, 0.32, 0.55);
+  g.add(stripe);
+  const stripe2 = new THREE.Mesh(sGeo.clone(), accentCyan);
+  stripe2.position.set(-0.5, 0.32, -0.55);
+  g.add(stripe2);
+  storeMats(g);
+})();
+
+(function(){
+  const g = partGroups['nose'];
+  const nGeo = new THREE.SphereGeometry(0.42, 20, 16);
+  const nose = new THREE.Mesh(nGeo, whiteMat);
+  nose.scale.set(1.4, 0.9, 0.9);
+  nose.position.set(-4.9, 0.1, 0);
+  nose.castShadow = true;
+  g.add(nose);
+  storeMats(g);
+})();
+
+(function(){
+  const g = partGroups['camera'];
+  const pyGeo = new THREE.CylinderGeometry(0.12, 0.15, 0.5, 8);
+  const py = new THREE.Mesh(pyGeo, darkPart);
+  py.position.set(-3.8, -0.55, 0);
+  g.add(py);
+  const bGeo = new THREE.SphereGeometry(0.32, 16, 12);
+  const ball = new THREE.Mesh(bGeo, darkPart);
+  ball.position.set(-3.8, -0.95, 0);
+  ball.castShadow = true;
+  g.add(ball);
+  const lGeo = new THREE.CylinderGeometry(0.12, 0.15, 0.08, 12);
+  const lens = new THREE.Mesh(lGeo, glassMat);
+  lens.rotation.x = Math.PI/2;
+  lens.position.set(-4.1, -0.95, 0);
+  g.add(lens);
+  const rGeo = new THREE.TorusGeometry(0.33, 0.015, 8, 24);
+  const ring = new THREE.Mesh(rGeo, accentCyan);
+  ring.position.set(-3.8, -0.95, 0);
+  ring.rotation.y = Math.PI/2;
+  g.add(ring);
+  storeMats(g);
+})();
+
+function buildWing(gid, side){
+  const g = partGroups[gid];
+  const s = side==='left' ? 1 : -1;
+  const wGeo = new THREE.BoxGeometry(2.2, 0.1, 8.5);
+  const wing = new THREE.Mesh(wGeo, bodyGray);
+  wing.position.set(-0.8, 0.2, s*5);
+  wing.castShadow = true;
+  g.add(wing);
+  const tGeo = new THREE.BoxGeometry(1.2, 0.07, 1.5);
+  const tip = new THREE.Mesh(tGeo, bodyGray);
+  tip.position.set(-0.5, 0.2, s*9.8);
+  tip.castShadow = true;
+  g.add(tip);
+  const wlGeo = new THREE.BoxGeometry(0.6, 0.8, 0.06);
+  const wl = new THREE.Mesh(wlGeo, bodyDark);
+  wl.position.set(-0.4, 0.65, s*10.4);
+  g.add(wl);
+  [2.5, 5, 7.5].forEach(z => {
+    const hpGeo = new THREE.BoxGeometry(0.15, 0.25, 0.08);
+    const hp = new THREE.Mesh(hpGeo, darkPart);
+    hp.position.set(-0.8, 0.0, s*z);
+    g.add(hp);
+  });
+  const nlGeo = new THREE.SphereGeometry(0.05, 6, 6);
+  const nlMat = mat(side==='left'?0xFF2222:0x22FF22, {emissive: side==='left'?0xFF2222:0x22FF22, emissiveIntensity:0.8});
+  const nl = new THREE.Mesh(nlGeo, nlMat);
+  nl.position.set(-0.2, 0.2, s*10.5);
+  g.add(nl);
+  const leGeo = new THREE.BoxGeometry(0.06, 0.12, 7);
+  const le = new THREE.Mesh(leGeo, accentCyan);
+  le.position.set(0.25, 0.2, s*5);
+  g.add(le);
+  storeMats(g);
+}
+buildWing('wing_l','left');
+buildWing('wing_r','right');
+
+(function(){
+  const g = partGroups['vtail'];
+  const bGeo = new THREE.CylinderGeometry(0.12, 0.2, 2.5, 8);
+  const boom = new THREE.Mesh(bGeo, bodyGray);
+  boom.rotation.z = Math.PI/2;
+  boom.position.set(4.5, 0, 0);
+  g.add(boom);
+  [-1,1].forEach(side => {
+    const vGeo = new THREE.BoxGeometry(1.5, 0.07, 2.2);
+    const vtail = new THREE.Mesh(vGeo, bodyDark);
+    vtail.position.set(5.2, 0.6, side*1.2);
+    vtail.rotation.x = side * -0.4;
+    vtail.castShadow = true;
+    g.add(vtail);
+    const atGeo = new THREE.BoxGeometry(0.08, 0.08, 2.3);
+    const at = new THREE.Mesh(atGeo, accentCyan);
+    at.position.set(5.9, 0.6, side*1.2);
+    at.rotation.x = side * -0.4;
+    g.add(at);
+  });
+  storeMats(g);
+})();
+
+(function(){
+  const g = partGroups['engine'];
+  const nGeo = new THREE.CylinderGeometry(0.3, 0.38, 1.5, 16);
+  const nac = new THREE.Mesh(nGeo, engineMat);
+  nac.rotation.z = Math.PI/2;
+  nac.position.set(5.5, 0, 0);
+  nac.castShadow = true;
+  g.add(nac);
+  const eGeo = new THREE.ConeGeometry(0.32, 0.5, 12);
+  const exh = new THREE.Mesh(eGeo, darkPart);
+  exh.rotation.z = -Math.PI/2;
+  exh.position.set(6.5, 0, 0);
+  g.add(exh);
+  const hGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.25, 8);
+  const hub = new THREE.Mesh(hGeo, darkPart);
+  hub.rotation.z = Math.PI/2;
+  hub.position.set(6.8, 0, 0);
+  g.add(hub);
+  for(let i=0;i<4;i++){
+    const blGeo = new THREE.BoxGeometry(0.04, 0.12, 1.6);
+    const bl = new THREE.Mesh(blGeo, bodyDark);
+    bl.position.set(6.85, 0, 0);
+    bl.rotation.x = i * Math.PI/2;
+    g.add(bl);
+  }
+  storeMats(g);
+})();
+
+(function(){
+  const g = partGroups['gps'];
+  const dGeo = new THREE.SphereGeometry(0.22, 12, 8, 0, Math.PI*2, 0, Math.PI/2);
+  const dome = new THREE.Mesh(dGeo, whiteMat);
+  dome.position.set(0.5, 0.82, 0);
+  g.add(dome);
+  const bGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.05, 12);
+  const base = new THREE.Mesh(bGeo, darkPart);
+  base.position.set(0.5, 0.72, 0);
+  g.add(base);
+  storeMats(g);
+})();
+
+(function(){
+  const g = partGroups['landing'];
+  const nsGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.2, 6);
+  const ns = new THREE.Mesh(nsGeo, engineMat);
+  ns.position.set(-3.2, -1.2, 0);
+  g.add(ns);
+  const nwGeo = new THREE.SphereGeometry(0.14, 12, 8);
+  const nw = new THREE.Mesh(nwGeo, darkPart);
+  nw.position.set(-3.2, -1.85, 0);
+  g.add(nw);
+  [-1,1].forEach(side => {
+    const sGeo = new THREE.CylinderGeometry(0.04, 0.04, 1.4, 6);
+    const st = new THREE.Mesh(sGeo, engineMat);
+    st.position.set(0.2, -1.3, side*1.0);
+    g.add(st);
+    const wGeo = new THREE.SphereGeometry(0.18, 12, 8);
+    const w = new THREE.Mesh(wGeo, darkPart);
+    w.position.set(0.2, -2.05, side*1.0);
+    g.add(w);
+  });
+  storeMats(g);
+})();
+
+function buildMissile(gid, side, offset){
+  const g = partGroups[gid];
+  const s = side==='left'?1:-1;
+  const zOff = offset || 3.5;
+  const mGeo = new THREE.CylinderGeometry(0.14, 0.12, 3.2, 12);
+  const m = new THREE.Mesh(mGeo, missileMat);
+  m.rotation.z = Math.PI/2;
+  m.position.set(-0.8, -0.4, s*zOff);
+  m.castShadow = true;
+  g.add(m);
+  const cGeo = new THREE.ConeGeometry(0.14, 0.6, 12);
+  const cone = new THREE.Mesh(cGeo, darkPart);
+  cone.rotation.z = Math.PI/2;
+  cone.position.set(-2.7, -0.4, s*zOff);
+  g.add(cone);
+  for(let i=0;i<4;i++){
+    const fGeo = new THREE.BoxGeometry(0.5, 0.35, 0.02);
+    const fin = new THREE.Mesh(fGeo, missileMat);
+    fin.position.set(0.5, -0.4, s*zOff);
+    fin.rotation.x = i*Math.PI/2;
+    g.add(fin);
+  }
+  for(let i=0;i<4;i++){
+    const cfGeo = new THREE.BoxGeometry(0.3, 0.2, 0.02);
+    const cf = new THREE.Mesh(cfGeo, missileMat);
+    cf.position.set(-2.0, -0.4, s*zOff);
+    cf.rotation.x = i*Math.PI/2 + Math.PI/4;
+    g.add(cf);
+  }
+  const pGeo = new THREE.BoxGeometry(0.1, 0.3, 0.1);
+  const py = new THREE.Mesh(pGeo, darkPart);
+  py.position.set(-0.8, -0.15, s*zOff);
+  g.add(py);
+  const bGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.12, 12);
+  const band = new THREE.Mesh(bGeo, accentCyan);
+  band.rotation.z = Math.PI/2;
+  band.position.set(-1.8, -0.4, s*zOff);
+  g.add(band);
+  storeMats(g);
+}
+buildMissile('missile_l','left', 3.0);
+buildMissile('missile_r','right', 3.0);
+buildMissile('missile_l2','left', 5.5);
+buildMissile('missile_r2','right', 5.5);
+buildMissile('missile_l3','left', 7.8);
+buildMissile('missile_r3','right', 7.8);
+
+(function(){
+  const g = partGroups['antenna'];
+  const aGeo = new THREE.BoxGeometry(0.4, 0.35, 0.03);
+  const ant = new THREE.Mesh(aGeo, darkPart);
+  ant.position.set(1.5, -0.75, 0);
+  g.add(ant);
+  const tGeo = new THREE.BoxGeometry(0.3, 0.25, 0.02);
+  const tant = new THREE.Mesh(tGeo, darkPart);
+  tant.position.set(2.5, 0.65, 0);
+  g.add(tant);
+  storeMats(g);
+})();
+
+let isDragging = false, prevMouse = {x:0,y:0};
+let sph = { theta: 0.6, phi: 1.15, radius: 22 };
+let autoRotate = true;
+const lookAt = new THREE.Vector3(0,0,0);
+
+function updateCam(){
+  camera.position.x = sph.radius * Math.sin(sph.phi) * Math.sin(sph.theta);
+  camera.position.y = sph.radius * Math.cos(sph.phi);
+  camera.position.z = sph.radius * Math.sin(sph.phi) * Math.cos(sph.theta);
+  camera.lookAt(lookAt);
+}
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  isDragging = true;
+  prevMouse = {x:e.clientX, y:e.clientY};
+  autoRotate = false;
+  document.getElementById('hint').style.opacity = '0';
+});
+window.addEventListener('pointerup', () => isDragging = false);
+window.addEventListener('pointermove', e => {
+  if(!isDragging) return;
+  sph.theta -= (e.clientX - prevMouse.x) * 0.005;
+  sph.phi = Math.max(0.3, Math.min(2.5, sph.phi + (e.clientY - prevMouse.y)*0.005));
+  prevMouse = {x:e.clientX, y:e.clientY};
+});
+renderer.domElement.addEventListener('wheel', e => {
+  e.preventDefault();
+  sph.radius = Math.max(10, Math.min(45, sph.radius + e.deltaY*0.025));
+}, {passive:false});
+
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+let hoveredPart = null, selectedPart = null;
+const hlEmissive = new THREE.Color(0x4ECDC4);
+
+const tooltip = document.getElementById('tooltip');
+const tipName = document.getElementById('tip-name');
+const tipSku = document.getElementById('tip-sku');
+const detailPopup = document.getElementById('detail-popup');
+const dcName = document.getElementById('dc-name');
+const dcSku = document.getElementById('dc-sku');
+const dcDesc = document.getElementById('dc-desc');
+const dcGrid = document.getElementById('dc-grid');
+
+function findPartId(obj){
+  while(obj && !obj.userData.partId) obj = obj.parent;
+  return obj ? obj.userData.partId : null;
+}
+
+function getAllMeshes(){
+  const arr = [];
+  Object.values(partGroups).forEach(g => g.traverse(c => { if(c.isMesh) arr.push(c); }));
+  return arr;
+}
+
+function setPartHighlight(pid, on){
+  if(!partGroups[pid]) return;
+  partGroups[pid].traverse(c => {
+    if(!c.isMesh) return;
+    if(on){
+      c.material.emissive = hlEmissive.clone();
+      c.material.emissiveIntensity = 0.6;
+    } else {
+      c.material.emissive = new THREE.Color(0);
+      c.material.emissiveIntensity = 0;
+    }
+  });
+}
+
+function setXRayAllExcept(exceptId){
+  PARTS.forEach(p => {
+    if(p.id === exceptId) return;
+    partGroups[p.id].traverse(c => {
+      if(!c.isMesh) return;
+      c.material.wireframe = true;
+      c.material.transparent = true;
+      c.material.opacity = 0.15;
+      c.material.color = new THREE.Color(0x4ECDC4);
+      c.material.emissive = new THREE.Color(0x112233);
+      c.material.emissiveIntensity = 0.2;
+    });
+  });
+}
+
+function restoreAllMats(){
+  PARTS.forEach(p => {
+    partGroups[p.id].traverse(c => {
+      if(!c.isMesh) return;
+      const orig = origMats.get(c.uuid);
+      if(orig){
+        c.material.wireframe = false;
+        c.material.transparent = orig.transparent;
+        c.material.opacity = orig.opacity;
+        c.material.color.copy(orig.color);
+        c.material.emissive.set(0);
+        c.material.emissiveIntensity = 0;
+      }
+    });
+  });
+}
+
+window.addEventListener('pointermove', e => {
+  mouse.x = (e.clientX / window.innerWidth)*2 - 1;
+  mouse.y = -(e.clientY / window.innerHeight)*2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(getAllMeshes());
+  const pid = hits.length ? findPartId(hits[0].object) : null;
+  if(pid !== hoveredPart){
+    if(hoveredPart && hoveredPart !== selectedPart) setPartHighlight(hoveredPart, false);
+    hoveredPart = pid;
+    if(hoveredPart && hoveredPart !== selectedPart) setPartHighlight(hoveredPart, true);
+  }
+  if(hoveredPart && !selectedPart){
+    const d = PARTS.find(p => p.id === hoveredPart);
+    if(d){
+      tipName.textContent = d.name;
+      tipSku.textContent = d.sku;
+      tooltip.classList.add('visible');
+      let tx = e.clientX+18, ty = e.clientY-15;
+      if(tx+200 > window.innerWidth) tx = e.clientX-210;
+      tooltip.style.left = tx+'px';
+      tooltip.style.top = ty+'px';
+    }
+  } else {
+    tooltip.classList.remove('visible');
+  }
+  renderer.domElement.style.cursor = hoveredPart ? 'pointer' : 'grab';
+});
+
+renderer.domElement.addEventListener('click', e => {
+  if(isDragging) return;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(getAllMeshes());
+  const pid = hits.length ? findPartId(hits[0].object) : null;
+  if(pid && pid !== selectedPart){
+    selectPart(pid, e.clientX, e.clientY);
+  } else if(!pid){
+    closeDetail();
+  }
+});
+
+function selectPart(pid, mx, my){
+  selectedPart = pid;
+  tooltip.classList.remove('visible');
+  restoreAllMats();
+  setXRayAllExcept(pid);
+  setPartHighlight(pid, true);
+  partGroups[pid].traverse(c => {
+    if(!c.isMesh) return;
+    const orig = origMats.get(c.uuid);
+    if(orig){
+      c.material.wireframe = false;
+      c.material.transparent = orig.transparent;
+      c.material.opacity = orig.opacity;
+      c.material.color.copy(orig.color);
+    }
+    c.material.emissive = hlEmissive.clone();
+    c.material.emissiveIntensity = 0.5;
+  });
+  const d = PARTS.find(p => p.id === pid);
+  if(!d) return;
+  dcName.textContent = d.name;
+  dcSku.textContent = d.sku;
+  dcDesc.textContent = d.desc;
+  dcGrid.innerHTML = `
+    <div class="dc-cell"><div class="dc-label">Manufacturer</div><div class="dc-value">${d.manufacturer}</div></div>
+    <div class="dc-cell"><div class="dc-label">Country</div><div class="dc-value">${d.country}</div></div>
+    <div class="dc-cell"><div class="dc-label">Supplier Score</div><div class="dc-value">${d.supplierScore}</div></div>
+    <div class="dc-cell"><div class="dc-label">In Stock</div><div class="dc-value">${d.stock} units</div></div>
+    <div class="dc-cell"><div class="dc-label">Est. Cost</div><div class="dc-value">${d.cost}</div></div>
+    <div class="dc-cell"><div class="dc-label">Failure Rate</div><div class="dc-value ${d.failColor}">${d.failRate}</div></div>
+  `;
+  let px = mx + 24, py = my - 60;
+  if(px + 360 > window.innerWidth) px = mx - 370;
+  if(py + 300 > window.innerHeight) py = window.innerHeight - 320;
+  if(py < 70) py = 70;
+  detailPopup.style.left = px+'px';
+  detailPopup.style.top = py+'px';
+  detailPopup.classList.add('visible');
+}
+
+function closeDetail(){
+  selectedPart = null;
+  detailPopup.classList.remove('visible');
+  restoreAllMats();
+}
+window.closeDetail = closeDetail;
+
+let isExploded = false;
+const explodeOffsets = {
+  fuselage: [0,0,0], nose: [-3,-0.5,0], camera: [-2,-2.5,0],
+  wing_l: [0,1,5], wing_r: [0,1,-5], vtail: [4,2,0],
+  engine: [5,0,0], gps: [0,3,0], landing: [0,-3,0],
+  missile_l: [-1,-2,3], missile_r: [-1,-2,-3],
+  missile_l2: [-1,-2.5,5], missile_r2: [-1,-2.5,-5],
+  missile_l3: [-1,-3,7], missile_r3: [-1,-3,-7], antenna: [1,2.5,0]
+};
+const curOffsets = {};
+PARTS.forEach(p => curOffsets[p.id] = new THREE.Vector3());
+
+function toggleExplode(){
+  isExploded = !isExploded;
+  document.getElementById('btn-explode').classList.toggle('active', isExploded);
+  if(isExploded) closeDetail();
+}
+window.toggleExplode = toggleExplode;
+
+let isXRay = false;
+function toggleXRay(){
+  isXRay = !isXRay;
+  document.getElementById('btn-xray').classList.toggle('active', isXRay);
+  PARTS.forEach(p => {
+    partGroups[p.id].traverse(c => {
+      if(!c.isMesh) return;
+      if(isXRay){
+        c.material.wireframe = true;
+        c.material.transparent = true;
+        c.material.opacity = 0.4;
+        c.material.color = new THREE.Color(0x4ECDC4);
+        c.material.emissive = new THREE.Color(0x112233);
+        c.material.emissiveIntensity = 0.3;
+      } else {
+        const orig = origMats.get(c.uuid);
+        if(orig){
+          c.material.wireframe = false;
+          c.material.transparent = orig.transparent;
+          c.material.opacity = orig.opacity;
+          c.material.color.copy(orig.color);
+          c.material.emissive.set(0);
+          c.material.emissiveIntensity = 0;
+        }
+      }
+    });
+  });
+}
+window.toggleXRay = toggleXRay;
+
+let specsOpen = false;
+function toggleSpecs(){
+  specsOpen = !specsOpen;
+  document.getElementById('btn-specs').classList.toggle('active', specsOpen);
+  document.getElementById('specs-panel').classList.toggle('open', specsOpen);
+}
+window.toggleSpecs = toggleSpecs;
+
+function resetView(){
+  autoRotate = true;
+  sph = {theta:0.6, phi:1.15, radius:22};
+  closeDetail();
+  if(isExploded) toggleExplode();
+  if(isXRay) toggleXRay();
+}
+window.resetView = resetView;
+
+const partListEl = document.getElementById('part-list');
+PARTS.forEach(p => {
+  const el = document.createElement('div');
+  el.className = 'sp-part';
+  el.innerHTML = `<div class="dot"></div><span class="nm">${p.name}</span>`;
+  el.addEventListener('click', () => selectPart(p.id, window.innerWidth/2, window.innerHeight/2));
+  el.addEventListener('mouseenter', () => { if(!selectedPart) setPartHighlight(p.id, true); });
+  el.addEventListener('mouseleave', () => { if(!selectedPart) setPartHighlight(p.id, false); });
+  partListEl.appendChild(el);
+});
+
+const clock = new THREE.Clock();
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  if(autoRotate) sph.theta += dt * 0.12;
+  updateCam();
+  PARTS.forEach(p => {
+    const t = isExploded ? new THREE.Vector3(...(explodeOffsets[p.id]||[0,0,0])) : new THREE.Vector3();
+    curOffsets[p.id].lerp(t, 0.06);
+    partGroups[p.id].position.copy(curOffsets[p.id]);
+  });
+  const eng = partGroups['engine'];
+  for(let i=3;i<7 && i<eng.children.length;i++){
+    eng.children[i].rotation.x += dt * 12;
+  }
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
